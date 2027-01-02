@@ -1,0 +1,205 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="theme-color" content="#0ea5e9" />
+  <title>JB & Reseller Pro PWA — Full 75 Fitur</title>
+  <link rel="manifest" href="/manifest.json" />
+  <link rel="icon" href="https://www.upload.ee/image/20113110/file.jpg" />
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <img src="https://www.upload.ee/image/20113110/file.jpg" alt="Logo" class="brand-logo" />
+      <div>
+        <div class="brand-title">JB &amp; Reseller Pro</div>
+        <div class="brand-sub">Payment Gateway • Kalkulator JB • PWA</div>
+      </div>
+    </div>
+    <div class="top-actions">
+      <button class="icon-btn" id="btnInstallPwa" title="Install PWA" style="display:none">📲</button>
+      <button class="icon-btn" id="btnOpenCart" title="Keranjang">
+        🛒 <span class="badge-count" id="cartCount">0</span>
+      </button>
+    </div>
+  </header>
+
+  <main class="container">
+    <!-- HOME / KATALOG -->
+    <section id="tab-home" class="tab-section active">
+      <div class="glass hero">
+        <div class="hero-row">
+          <img src="https://www.upload.ee/image/20113110/file.jpg" alt="Logo Brand" class="hero-logo-lg" />
+          <div style="flex:1">
+            <h1>Platform JB &amp; Reseller Otomatis</h1>
+            <p>Full fitur: JB Kalkulator, Payment Gateway QRIS/VA/E-Wallet, Afiliasi Reseller, &amp; Mode Offline PWA.</p>
+          </div>
+          <button class="btn btn-primary" onclick="switchTab('calc')">🧮 Buka Kalkulator JB</button>
+        </div>
+      </div>
+
+      <div class="stats-grid">
+        <div class="glass stat-card"><div class="stat-label">Total Produk</div><div class="stat-val" id="statProducts">6</div></div>
+        <div class="glass stat-card"><div class="stat-label">Pesanan Hari Ini</div><div class="stat-val" id="statOrders">0</div></div>
+        <div class="glass stat-card"><div class="stat-label">Saldo Komisi</div><div class="stat-val" id="statCommission">Rp0</div></div>
+        <div class="glass stat-card"><div class="stat-label">Status Gateway</div><div class="stat-val" style="color:var(--success)">Aktif</div></div>
+      </div>
+
+      <div class="search-row">
+        <input type="text" class="input" id="searchInput" placeholder="Cari produk, akun, voucher, jasa JB..." />
+      </div>
+      <div class="pills" id="categoryPills"></div>
+      <div class="product-grid" id="productGrid"></div>
+    </section>
+
+    <!-- JB KALKULATOR -->
+    <section id="tab-calc" class="tab-section">
+      <div class="glass card">
+        <h2>🧮 JB Kalkulator (Rekber, Fee Gateway &amp; Margin)</h2>
+        <div class="grid-2">
+          <div class="form-group">
+            <label>Harga Modal / Nominal Transaksi (Rp)</label>
+            <input type="number" class="input" id="calcAmount" value="250000" min="0" />
+          </div>
+          <div class="form-group">
+            <label>Markup / Keuntungan Reseller (%)</label>
+            <input type="number" class="input" id="calcMarkup" value="10" min="0" max="500" />
+          </div>
+          <div class="form-group">
+            <label>Metode Payment Gateway</label>
+            <select id="calcMethod">
+              <option value="QRIS">QRIS (0.7%)</option>
+              <option value="VA_BCA">Virtual Account BCA (Rp4.000)</option>
+              <option value="VA_BRI">Virtual Account BRI (Rp4.000)</option>
+              <option value="VA_MANDIRI">Virtual Account Mandiri (Rp4.000)</option>
+              <option value="EWALLET_DANA">DANA (1.5%)</option>
+              <option value="EWALLET_OVO">OVO (1.5%)</option>
+              <option value="EWALLET_GOPAY">GoPay (2.0%)</option>
+              <option value="MINIMARKET">Alfamart / Indomaret (Rp5.000)</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label>Penanggung Biaya Admin &amp; Fee</label>
+            <select id="calcBearer">
+              <option value="buyer">Ditanggung Pembeli</option>
+              <option value="seller">Ditanggung Penjual / Reseller</option>
+            </select>
+          </div>
+        </div>
+        <div class="form-group">
+          <label><input type="checkbox" id="calcEscrow" checked /> Sertakan Fee Rekber / Jasa JB</label>
+        </div>
+        <div class="calc-result" id="calcResult"></div>
+        <div style="display:flex;gap:8px;margin-top:12px;flex-wrap:wrap">
+          <button class="btn btn-primary" onclick="copyCalcResult()">📋 Salin Rincian</button>
+          <button class="btn btn-success" onclick="shareCalcWA()">💬 Kirim ke WhatsApp</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- PAYMENT GATEWAY & CEK ORDER -->
+    <section id="tab-orders" class="tab-section">
+      <div class="glass card">
+        <h2>🔎 Lacak Pesanan &amp; Invoice</h2>
+        <div style="display:flex;gap:8px">
+          <input type="text" class="input" id="trackInput" placeholder="Masukkan Order ID (contoh: INV-...)" />
+          <button class="btn btn-primary" onclick="trackOrder()">Cek</button>
+        </div>
+        <div id="trackResult" style="margin-top:12px;font-size:13px;color:var(--muted)"></div>
+      </div>
+      <div class="glass card">
+        <h2>🧾 Riwayat Transaksi Lokal</h2>
+        <div id="orderHistoryList" style="font-size:13px;color:var(--muted)">Belum ada transaksi.</div>
+      </div>
+    </section>
+
+    <!-- RESELLER & AFILIASI -->
+    <section id="tab-reseller" class="tab-section">
+      <div class="glass card">
+        <h2>🤝 Panel Reseller &amp; Link Afiliasi</h2>
+        <p style="font-size:13px;color:var(--muted);margin-bottom:12px">Bagikan link referral Anda untuk mendapatkan komisi otomatis dari setiap transaksi lunas.</p>
+        <div class="form-group">
+          <label>Kode Referral Anda</label>
+          <input type="text" class="input" id="refCodeInput" value="VIPRESELLER" />
+        </div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap">
+          <button class="btn btn-primary" onclick="copyReferralLink()">🔗 Salin Link Referral</button>
+          <button class="btn btn-ghost" onclick="switchTab('features')">⚡ Lihat 75 Fitur Lengkap</button>
+        </div>
+      </div>
+      <div class="glass card">
+        <h2>🎟️ Kode Voucher Aktif</h2>
+        <div class="feat-grid">
+          <div class="feat-item"><span class="feat-dot"></span><div><b>RESELLER10</b> — Diskon 10% (min. Rp50.000)</div></div>
+          <div class="feat-item"><span class="feat-dot"></span><div><b>JBGAS</b> — Potongan Rp15.000 (min. Rp100.000)</div></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 75 FITUR LENGKAP -->
+    <section id="tab-features" class="tab-section">
+      <div class="glass card">
+        <h2>⚡ Daftar 75 Fitur Terintegrasi</h2>
+        <div class="feat-grid" id="featuresGrid"></div>
+      </div>
+    </section>
+  </main>
+
+  <!-- CART / CHECKOUT MODAL -->
+  <div class="modal-backdrop" id="cartModal">
+    <div class="glass modal">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px">
+        <h2 style="font-size:17px">🛒 Keranjang &amp; Checkout Gateway</h2>
+        <button class="icon-btn" onclick="closeCartModal()">✕</button>
+      </div>
+      <div id="cartItems"></div>
+      <div class="form-group" style="margin-top:12px">
+        <label>Kode Voucher (Opsional)</label>
+        <div style="display:flex;gap:8px">
+          <input type="text" class="input" id="voucherInput" placeholder="RESELLER10 / JBGAS" />
+          <button class="btn btn-ghost" onclick="applyVoucher()">Pakai</button>
+        </div>
+      </div>
+      <div class="grid-2">
+        <div class="form-group">
+          <label>Nama Lengkap</label>
+          <input type="text" class="input" id="custName" placeholder="Nama Anda" />
+        </div>
+        <div class="form-group">
+          <label>Nomor WhatsApp</label>
+          <input type="text" class="input" id="custWa" placeholder="628..." />
+        </div>
+      </div>
+      <div class="form-group">
+        <label>Metode Pembayaran (Gateway Otomatis)</label>
+        <select id="checkoutMethod">
+          <option value="QRIS">QRIS Instan (Semua E-Wallet &amp; Bank)</option>
+          <option value="VA_BCA">Virtual Account BCA</option>
+          <option value="VA_BRI">Virtual Account BRI</option>
+          <option value="VA_MANDIRI">Virtual Account Mandiri</option>
+          <option value="EWALLET_DANA">DANA</option>
+          <option value="EWALLET_OVO">OVO</option>
+          <option value="EWALLET_GOPAY">GoPay</option>
+          <option value="MINIMARKET">Alfamart / Indomaret</option>
+        </select>
+      </div>
+      <div class="calc-result" id="checkoutSummary"></div>
+      <button class="btn btn-primary btn-block" style="margin-top:12px" onclick="submitCheckout()">💳 Bayar via Payment Gateway</button>
+    </div>
+  </div>
+
+  <!-- BOTTOM NAV -->
+  <nav class="bottom-nav">
+    <button class="nav-item active" data-tab="home" onclick="switchTab('home')"><span class="ico">🏠</span><span>Katalog</span></button>
+    <button class="nav-item" data-tab="calc" onclick="switchTab('calc')"><span class="ico">🧮</span><span>Kalkulator</span></button>
+    <button class="nav-item" data-tab="orders" onclick="switchTab('orders')"><span class="ico">🧾</span><span>Pesanan</span></button>
+    <button class="nav-item" data-tab="reseller" onclick="switchTab('reseller')"><span class="ico">🤝</span><span>Reseller</span></button>
+    <button class="nav-item" data-tab="features" onclick="switchTab('features')"><span class="ico">⚡</span><span>75 Fitur</span></button>
+  </nav>
+
+  <div class="toast" id="toast"></div>
+  <script src="/app.js"></script>
+</body>
+</html>
