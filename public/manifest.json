@@ -1,9 +1,0 @@
-{
-  "name": "Tosky Store — Katalog & Reseller",
-  "short_name": "ToskyStore",
-  "start_url": "/",
-  "display": "standalone",
-  "background_color": "#0a0a0c",
-  "theme_color": "#0a0a0c",
-  "description": "Katalog produk digital dengan harga publik dan reseller."
-}
