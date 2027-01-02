@@ -1,10 +1,8 @@
-// Vercel Serverless API: Full Reseller + JB Kalkulator + Payment Gateway Webhook
-const crypto = require('crypto');
-
+// Vercel Serverless API: Full Reseller + JB Kalkulator + Hero Payment
 const SUPABASE_URL = process.env.SUPABASE_URL || '';
 const SUPABASE_KEY = process.env.SUPABASE_KEY || '';
-const PAYMENT_SERVER_KEY = process.env.PAYMENT_SERVER_KEY || '';
-const PAYMENT_IS_PRODUCTION = process.env.PAYMENT_IS_PRODUCTION === 'true';
+const PAYMENT_SERVER_KEY = process.env.PAYMENT_SERVER_KEY || ''; // APIKEY Hero Payment
+const HERO_BASE = 'https://pay.malawalipayment.web.id/payment';
 
 let supabase = null;
 if (SUPABASE_URL && SUPABASE_KEY) {
@@ -16,7 +14,6 @@ if (SUPABASE_URL && SUPABASE_KEY) {
   }
 }
 
-// Fee Matrix (Payment Gateway + JB Escrow)
 const GATEWAY_FEES = {
   QRIS: { type: 'percent', value: 0.7, min: 0 },
   VA_BCA: { type: 'flat', value: 4000 },
@@ -51,21 +48,22 @@ module.exports = async (req, res) => {
 
   if (req.method === 'OPTIONS') return res.status(200).end();
 
-  const url = (req.url || '').split('?')[0];
+  const parsedUrl = new URL('http://localhost' + (req.url || '/'));
+  const url = parsedUrl.pathname;
 
   try {
-    // Health Check
+    // 1. Health Check
     if (url === '/api/health') {
       return res.status(200).json({
         status: 'ok',
+        gateway: 'heropay',
         supabaseConnected: !!supabase,
         gatewayConfigured: !!PAYMENT_SERVER_KEY,
-        mode: PAYMENT_IS_PRODUCTION ? 'production' : 'sandbox',
         timestamp: new Date().toISOString()
       });
     }
 
-    // Get Products
+    // 2. Get Products
     if (url === '/api/products' && req.method === 'GET') {
       if (supabase) {
         const { data, error } = await supabase.from('products').select('*').order('id', { ascending: true });
@@ -74,7 +72,7 @@ module.exports = async (req, res) => {
       return res.status(200).json({ products: [], source: 'local-fallback' });
     }
 
-    // JB Kalkulator Endpoint
+    // 3. JB Kalkulator
     if (url === '/api/jb/calculate' && req.method === 'POST') {
       const { amount = 0, markupPercent = 10, method = 'QRIS', bearer = 'buyer', includeEscrow = true } = req.body || {};
       const base = Number(amount) || 0;
@@ -86,24 +84,24 @@ module.exports = async (req, res) => {
       const totalBuyer = bearer === 'buyer' ? base + markup + escrowFee + gatewayFee : base + markup;
       const netProfit = bearer === 'buyer' ? markup : markup - escrowFee - gatewayFee;
 
-      return res.status(200).json({
-        baseAmount: base,
-        markup,
-        escrowFee,
-        gatewayFee,
-        totalBuyer,
-        netProfit,
-        method,
-        bearer
-      });
+      return res.status(200).json({ baseAmount: base, markup, escrowFee, gatewayFee, totalBuyer, netProfit, method, bearer });
     }
 
-    // Create Payment Gateway Order
+    // 4. Create Payment via Hero Payment
     if (url === '/api/payment/create' && req.method === 'POST') {
       const { customerName, customerWa, items, subtotal, discount = 0, paymentMethod = 'QRIS', referralCode = '', notes = '' } = req.body || {};
-      const orderId = 'INV-' + Date.now() + '-' + Math.floor(Math.random() * 1000);
       const fee = calcGatewayFee(subtotal - discount, paymentMethod);
-      const total = Math.max(0, (Number(subtotal) || 0) - (Number(discount) || 0) + fee);
+      const total = Math.max(0, Math.round((Number(subtotal) || 0) - (Number(discount) || 0) + fee));
+      let orderId = 'INV-' + Date.now() + '-' + Math.floor(Math.random() * 1000);
+      let heroData = null;
+
+      if (PAYMENT_SERVER_KEY && total > 0) {
+        const heroRes = await fetch(`${HERO_BASE}/create?apikey=${encodeURIComponent(PAYMENT_SERVER_KEY)}&amount=${total}`);
+        heroData = await heroRes.json();
+        if (heroData?.data?.idtrx || heroData?.idtrx) {
+          orderId = heroData?.data?.idtrx || heroData?.idtrx;
+        }
+      }
 
       const orderRecord = {
         order_id: orderId,
@@ -122,75 +120,62 @@ module.exports = async (req, res) => {
 
       if (supabase) {
         await supabase.from('orders').insert([orderRecord]);
-      }
-
-      // Midtrans Snap / Real Gateway Integration Stub (uses PAYMENT_SERVER_KEY from Vercel Env)
-      let paymentUrl = null;
-      if (PAYMENT_SERVER_KEY && process.env.PAYMENT_GATEWAY === 'midtrans') {
-        const snapBase = PAYMENT_IS_PRODUCTION
-          ? 'https://app.midtrans.com/snap/v1/transactions'
-          : 'https://app.sandbox.midtrans.com/snap/v1/transactions';
-        const auth = Buffer.from(PAYMENT_SERVER_KEY + ':').toString('base64');
-        const response = await fetch(snapBase, {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            'Authorization': 'Basic ' + auth
-          },
-          body: JSON.stringify({
-            transaction_details: { order_id: orderId, gross_amount: total },
-            customer_details: { first_name: customerName, phone: customerWa }
-          })
-        });
-        const data = await response.json();
-        paymentUrl = data.redirect_url || null;
+        if (heroData) {
+          await supabase.from('payment_logs').insert([{
+            order_id: orderId,
+            gateway: 'heropay',
+            status: 'CREATED',
+            raw_payload: heroData
+          }]);
+        }
       }
 
       return res.status(200).json({
         success: true,
         order: orderRecord,
-        paymentUrl,
-        qrisPayload: paymentMethod === 'QRIS' ? `00020101021226680016ID.CO.QRIS.WWW0118936009990000000001520454995303360540${total}5802ID5912JBSTORE${orderId}` : null
+        paymentUrl: heroData?.data?.qr_url || heroData?.data?.payment_url || heroData?.qr_url || null,
+        qrisPayload: heroData?.data?.qr_string || heroData?.qr_string || null,
+        heroResponse: heroData
       });
     }
 
-    // Payment Gateway Webhook Callback
-    if (url === '/api/payment/webhook' && req.method === 'POST') {
-      const payload = req.body || {};
-      const orderId = payload.order_id || '';
-      const statusCode = payload.status_code || '';
-      const grossAmount = payload.gross_amount || '';
-      const signatureKey = payload.signature_key || '';
+    // 5. Check Payment Status via Hero Payment
+    if (url === '/api/payment/check' && req.method === 'GET') {
+      const idtrx = parsedUrl.searchParams.get('idtrx') || '';
+      if (!idtrx) return res.status(400).json({ error: 'Parameter idtrx wajib diisi' });
 
-      if (PAYMENT_SERVER_KEY && signatureKey) {
-        const expected = crypto
-          .createHash('sha512')
-          .update(orderId + statusCode + grossAmount + PAYMENT_SERVER_KEY)
-          .digest('hex');
-        if (expected !== signatureKey) {
-          return res.status(403).json({ error: 'Invalid signature key' });
-        }
+      const heroRes = await fetch(`${HERO_BASE}/check?apikey=${encodeURIComponent(PAYMENT_SERVER_KEY)}&idtrx=${encodeURIComponent(idtrx)}`);
+      const heroData = await heroRes.json();
+
+      const rawStatus = String(heroData?.data?.status || heroData?.status || '').toUpperCase();
+      if (supabase && rawStatus && ['PAID', 'SUCCESS', 'LUNAS', 'SETTLEMENT'].includes(rawStatus)) {
+        await supabase.from('orders').update({ payment_status: 'PAID' }).eq('order_id', idtrx);
       }
 
-      const txStatus = payload.transaction_status || payload.status || 'PAID';
-      const mappedStatus = ['settlement', 'capture', 'PAID', 'paid'].includes(txStatus) ? 'PAID' : txStatus.toUpperCase();
-
-      if (supabase && orderId) {
-        await supabase.from('orders').update({ payment_status: mappedStatus }).eq('order_id', orderId);
-        await supabase.from('payment_logs').insert([{
-          order_id: orderId,
-          gateway: process.env.PAYMENT_GATEWAY || 'midtrans',
-          status: mappedStatus,
-          raw_payload: payload
-        }]);
-      }
-
-      return res.status(200).json({ received: true, orderId, status: mappedStatus });
+      return res.status(200).json({ idtrx, status: rawStatus, heroResponse: heroData });
     }
 
-    // Track Order
+    // 6. Delete Payment via Hero Payment
+    if (url === '/api/payment/delete' && req.method === 'GET') {
+      const idtrx = parsedUrl.searchParams.get('idtrx') || '';
+      if (!idtrx) return res.status(400).json({ error: 'Parameter idtrx wajib diisi' });
+
+      const heroRes = await fetch(`${HERO_BASE}/delete?apikey=${encodeURIComponent(PAYMENT_SERVER_KEY)}&idtrx=${encodeURIComponent(idtrx)}`);
+      const heroData = await heroRes.json();
+      return res.status(200).json(heroData);
+    }
+
+    // 7. Mutasi User Hero Payment
+    if (url === '/api/payment/mutasi' && req.method === 'GET') {
+      const limit = parsedUrl.searchParams.get('limit') || '10';
+      const heroRes = await fetch(`${HERO_BASE}/mutasi-user?apikey=${encodeURIComponent(PAYMENT_SERVER_KEY)}&limit=${encodeURIComponent(limit)}`);
+      const heroData = await heroRes.json();
+      return res.status(200).json(heroData);
+    }
+
+    // 8. Track Order (Supabase)
     if (url === '/api/orders/track' && req.method === 'GET') {
-      const orderId = new URL('http://localhost' + req.url).searchParams.get('order_id') || '';
+      const orderId = parsedUrl.searchParams.get('order_id') || '';
       if (supabase && orderId) {
         const { data } = await supabase.from('orders').select('*').eq('order_id', orderId).single();
         if (data) return res.status(200).json({ order: data });
